@@ -49,7 +49,15 @@ EventStatus = Literal["new", "confirmed", "dismissed"]
 Severity = Literal["low", "medium", "high"]
 CameraStatus = Literal["online", "unstable", "offline"]
 AIStatus = Literal["running", "warming_up", "disabled"]
-SourceType = Literal["demo_video", "rtsp", "mock_rtsp", "public_dataset", "public_webcam_archive", "live_mjpeg"]
+SourceType = Literal[
+    "demo_video",
+    "rtsp",
+    "mock_rtsp",
+    "public_dataset",
+    "public_webcam_archive",
+    "live_mjpeg",
+    "retail_scene",
+]
 
 SUSPICIOUS_EVENT_TYPES: set[EventType] = {"visitor_shelf_dwell", "hand_to_body", "back_to_camera"}
 
@@ -110,7 +118,7 @@ class MonitoringSettings(BaseModel):
 
 
 class SimulateEventRequest(BaseModel):
-    camera_id: str = "cam-buffalo-trace"
+    camera_id: str = "cam-hypermarket-frozen"
     event_type: EventType | None = None
     description: str | None = None
 
@@ -180,9 +188,111 @@ class DetectionCapability(BaseModel):
 
 DEFAULT_CAMERAS: list[Camera] = [
     Camera(
+        id="cam-hypermarket-frozen",
+        name="Hypermarket — Frozen Aisle",
+        location="Гипермаркет • Зона глубокой заморозки",
+        rtsp_url="retail-scene://cam-hypermarket-frozen",
+        status="online",
+        ai_status="running",
+        fps=12,
+        zones=[
+            Zone(id="zone-hyp-frozen-shelf", name="Стеллажи заморозки", kind="shelf"),
+            Zone(id="zone-hyp-frozen-aisle", name="Проход", kind="work_area"),
+        ],
+        last_seen_at=utc_now_static(),
+        source_type="retail_scene",
+        quality_score=92,
+        uptime_minutes=0,
+    ),
+    Camera(
+        id="cam-supermarket-produce",
+        name="Supermarket — Fresh Produce",
+        location="Супермаркет • Овощи и фрукты",
+        rtsp_url="retail-scene://cam-supermarket-produce",
+        status="online",
+        ai_status="running",
+        fps=12,
+        zones=[
+            Zone(id="zone-sm-produce-display", name="Выкладка фруктов/овощей", kind="shelf"),
+            Zone(id="zone-sm-produce-aisle", name="Проход", kind="work_area"),
+        ],
+        last_seen_at=utc_now_static(),
+        source_type="retail_scene",
+        quality_score=90,
+        uptime_minutes=0,
+    ),
+    Camera(
+        id="cam-supermarket-beverage",
+        name="Supermarket — Beverages Aisle",
+        location="Супермаркет • Напитки",
+        rtsp_url="retail-scene://cam-supermarket-beverage",
+        status="online",
+        ai_status="running",
+        fps=10,
+        zones=[
+            Zone(id="zone-sm-bev-shelf", name="Полки напитков", kind="shelf"),
+            Zone(id="zone-sm-bev-aisle", name="Проход", kind="work_area"),
+        ],
+        last_seen_at=utc_now_static(),
+        source_type="retail_scene",
+        quality_score=88,
+        uptime_minutes=0,
+    ),
+    Camera(
+        id="cam-supermarket-checkout",
+        name="Supermarket — Checkout Lanes",
+        location="Супермаркет • Кассовая линия",
+        rtsp_url="retail-scene://cam-supermarket-checkout",
+        status="online",
+        ai_status="running",
+        fps=12,
+        zones=[
+            Zone(id="zone-sm-checkout-desks", name="Кассы", kind="checkout"),
+            Zone(id="zone-sm-checkout-queue", name="Очередь", kind="work_area"),
+        ],
+        last_seen_at=utc_now_static(),
+        source_type="retail_scene",
+        quality_score=94,
+        uptime_minutes=0,
+    ),
+    Camera(
+        id="cam-warehouse-stock",
+        name="Warehouse — Stock Backroom",
+        location="Складская зона • Стеллажи высокого хранения",
+        rtsp_url="retail-scene://cam-warehouse-stock",
+        status="online",
+        ai_status="running",
+        fps=10,
+        zones=[
+            Zone(id="zone-warehouse-racks", name="Паллетные стеллажи", kind="stock"),
+            Zone(id="zone-warehouse-aisle", name="Проход между стеллажами", kind="work_area"),
+        ],
+        last_seen_at=utc_now_static(),
+        source_type="retail_scene",
+        quality_score=86,
+        uptime_minutes=0,
+    ),
+    Camera(
+        id="cam-mall-entrance",
+        name="Shopping Mall — Main Entrance",
+        location="Торговый центр • Центральный вход",
+        rtsp_url="retail-scene://cam-mall-entrance",
+        status="online",
+        ai_status="running",
+        fps=12,
+        zones=[
+            Zone(id="zone-mall-entry", name="Автоматические двери", kind="entrance"),
+            Zone(id="zone-mall-security", name="Пост охраны", kind="work_area"),
+        ],
+        last_seen_at=utc_now_static(),
+        source_type="retail_scene",
+        quality_score=91,
+        uptime_minutes=0,
+    ),
+    Camera(
         id="cam-buffalo-trace",
-        name="Buffalo Trace Factory (USA)",
-        location="Завод / публичная live-камера",
+        name="Buffalo Trace Factory (USA) — public live",
+        location="Публичная live-камера (fallback)",
         rtsp_url="http://camera.buffalotrace.com/mjpg/video.mjpg",
         status="online",
         ai_status="running",
@@ -193,148 +303,74 @@ DEFAULT_CAMERAS: list[Camera] = [
         ],
         last_seen_at=utc_now_static(),
         source_type="live_mjpeg",
-        quality_score=82,
-        uptime_minutes=0,
-    ),
-    Camera(
-        id="cam-purdue-mall",
-        name="Purdue Engineering Mall (USA)",
-        location="Университетский кампус / публичная live-камера",
-        rtsp_url="http://webcam01.ecn.purdue.edu/mjpg/video.mjpg",
-        status="online",
-        ai_status="running",
-        fps=10,
-        zones=[
-            Zone(id="zone-purdue-walk", name="Пешеходная зона", kind="entrance"),
-            Zone(id="zone-purdue-area", name="Общая зона", kind="work_area"),
-        ],
-        last_seen_at=utc_now_static(),
-        source_type="live_mjpeg",
-        quality_score=78,
-        uptime_minutes=0,
-    ),
-    Camera(
-        id="cam-kirchhoff-physics",
-        name="Kirchhoff Institute Physics (Germany)",
-        location="Физический институт / публичная live-камера",
-        rtsp_url="http://pendelcam.kip.uni-heidelberg.de/mjpg/video.mjpg",
-        status="online",
-        ai_status="running",
-        fps=5,
-        zones=[
-            Zone(id="zone-ki-lab", name="Лабораторная зона", kind="work_area"),
-        ],
-        last_seen_at=utc_now_static(),
-        source_type="live_mjpeg",
-        quality_score=75,
-        uptime_minutes=0,
-    ),
-    Camera(
-        id="cam-hotel-lobby",
-        name="Hotel Lobby CCTV",
-        location="Лобби отеля / публичная CCTV-камера",
-        rtsp_url="http://158.58.130.148/mjpg/video.mjpg",
-        status="online",
-        ai_status="running",
-        fps=12,
-        zones=[
-            Zone(id="zone-lobby-entrance", name="Вход в лобби", kind="entrance"),
-            Zone(id="zone-lobby-reception", name="Ресепшн", kind="work_area"),
-        ],
-        last_seen_at=utc_now_static(),
-        source_type="live_mjpeg",
-        quality_score=70,
-        uptime_minutes=0,
-    ),
-    Camera(
-        id="cam-pajala-sweden",
-        name="Soltorget Pajala (Sweden)",
-        location="Городская площадь / публичная live-камера",
-        rtsp_url="http://195.196.36.242/mjpg/video.mjpg",
-        status="online",
-        ai_status="running",
-        fps=8,
-        zones=[
-            Zone(id="zone-pajala-square", name="Площадь", kind="entrance"),
-        ],
-        last_seen_at=utc_now_static(),
-        source_type="live_mjpeg",
         quality_score=72,
-        uptime_minutes=0,
-    ),
-    Camera(
-        id="cam-piano-japan",
-        name="Piano Factory (Japan)",
-        location="Фабрика пианино / публичная live-камера",
-        rtsp_url="http://takemotopiano.aa1.netvolante.jp:8190/nphMotionJpeg?Resolution=640x480&Quality=Standard&Framerate=30",
-        status="online",
-        ai_status="running",
-        fps=30,
-        zones=[
-            Zone(id="zone-piano-workshop", name="Мастерская", kind="work_area"),
-            Zone(id="zone-piano-stock", name="Склад", kind="stock"),
-        ],
-        last_seen_at=utc_now_static(),
-        source_type="live_mjpeg",
-        quality_score=80,
         uptime_minutes=0,
     ),
 ]
 
 PUBLIC_VIDEO_SOURCES: list[PublicVideoSource] = [
     PublicVideoSource(
+        id="retail-hypermarket-frozen",
+        title="Hypermarket — Frozen Aisle (synthetic CCTV)",
+        camera_id="cam-hypermarket-frozen",
+        source_url="retail-scene://cam-hypermarket-frozen",
+        scenario="Зона глубокой заморозки гипермаркета: стеллажи, покупатели у полок.",
+        license_note="Локально рендеримая сцена, без лицензионных ограничений.",
+        supported_signals=["детекция людей у полок", "shelf dwell", "подсчёт покупателей"],
+    ),
+    PublicVideoSource(
+        id="retail-supermarket-produce",
+        title="Supermarket — Fresh Produce (synthetic CCTV)",
+        camera_id="cam-supermarket-produce",
+        source_url="retail-scene://cam-supermarket-produce",
+        scenario="Отдел овощей и фруктов: контроль выкладки и покупательского трафика.",
+        license_note="Локально рендеримая сцена.",
+        supported_signals=["детекция людей", "shelf dwell", "анализ потока"],
+    ),
+    PublicVideoSource(
+        id="retail-supermarket-beverage",
+        title="Supermarket — Beverages Aisle (synthetic CCTV)",
+        camera_id="cam-supermarket-beverage",
+        source_url="retail-scene://cam-supermarket-beverage",
+        scenario="Алкоголь/напитки: контроль зон с дорогостоящим товаром.",
+        license_note="Локально рендеримая сцена.",
+        supported_signals=["детекция людей у полок", "loss prevention", "поведение у полки"],
+    ),
+    PublicVideoSource(
+        id="retail-supermarket-checkout",
+        title="Supermarket — Checkout Lanes (synthetic CCTV)",
+        camera_id="cam-supermarket-checkout",
+        source_url="retail-scene://cam-supermarket-checkout",
+        scenario="Кассовая линия: контроль очередей и присутствие кассиров.",
+        license_note="Локально рендеримая сцена.",
+        supported_signals=["длина очереди", "присутствие сотрудника", "fraud detection"],
+    ),
+    PublicVideoSource(
+        id="retail-warehouse-stock",
+        title="Warehouse — Stock Backroom (synthetic CCTV)",
+        camera_id="cam-warehouse-stock",
+        source_url="retail-scene://cam-warehouse-stock",
+        scenario="Складская зона: высокие стеллажи, движение персонала.",
+        license_note="Локально рендеримая сцена.",
+        supported_signals=["детекция людей", "контроль рабочей зоны", "stock area access"],
+    ),
+    PublicVideoSource(
+        id="retail-mall-entrance",
+        title="Shopping Mall — Main Entrance (synthetic CCTV)",
+        camera_id="cam-mall-entrance",
+        source_url="retail-scene://cam-mall-entrance",
+        scenario="Центральный вход в торговый центр: подсчёт людей, контроль потока.",
+        license_note="Локально рендеримая сцена.",
+        supported_signals=["детекция людей", "footfall counting", "контроль входа"],
+    ),
+    PublicVideoSource(
         id="buffalo-trace-live",
-        title="Buffalo Trace Factory — live MJPEG",
+        title="Buffalo Trace Factory — public live MJPEG (fallback)",
         camera_id="cam-buffalo-trace",
         source_url="http://camera.buffalotrace.com/mjpg/video.mjpg",
-        scenario="Живая камера завода в США, YOLOv8 детекция людей.",
-        license_note="Публичная камера.",
-        supported_signals=["детекция людей", "подсчёт", "контроль присутствия"],
-    ),
-    PublicVideoSource(
-        id="purdue-campus-live",
-        title="Purdue Engineering Mall — live MJPEG",
-        camera_id="cam-purdue-mall",
-        source_url="http://webcam01.ecn.purdue.edu/mjpg/video.mjpg",
-        scenario="Кампус Purdue, подсчёт людей и контроль зоны.",
-        license_note="Публичная университетская камера.",
-        supported_signals=["детекция людей", "crowd counting", "контроль зоны"],
-    ),
-    PublicVideoSource(
-        id="kirchhoff-physics-live",
-        title="Kirchhoff Institute — live MJPEG",
-        camera_id="cam-kirchhoff-physics",
-        source_url="http://pendelcam.kip.uni-heidelberg.de/mjpg/video.mjpg",
-        scenario="Физический институт, камера с маятником.",
-        license_note="Публичная камера университета.",
-        supported_signals=["детекция объектов", "анализ движения"],
-    ),
-    PublicVideoSource(
-        id="hotel-lobby-live",
-        title="Hotel Lobby CCTV — live MJPEG",
-        camera_id="cam-hotel-lobby",
-        source_url="http://158.58.130.148/mjpg/video.mjpg",
-        scenario="Лобби отеля, контроль входа, детекция людей.",
-        license_note="Публичная CCTV-камера.",
-        supported_signals=["детекция людей", "контроль входа", "анализ потока"],
-    ),
-    PublicVideoSource(
-        id="pajala-sweden-live",
-        title="Soltorget Pajala — live MJPEG",
-        camera_id="cam-pajala-sweden",
-        source_url="http://195.196.36.242/mjpg/video.mjpg",
-        scenario="Городская площадь в Швеции, outdoor monitoring.",
-        license_note="Публичная городская камера.",
-        supported_signals=["детекция людей", "детекция транспорта", "outdoor monitoring"],
-    ),
-    PublicVideoSource(
-        id="piano-japan-live",
-        title="Piano Factory (Japan) — live MJPEG",
-        camera_id="cam-piano-japan",
-        source_url="http://takemotopiano.aa1.netvolante.jp:8190/nphMotionJpeg?Resolution=640x480&Quality=Standard&Framerate=30",
-        scenario="Фабрика пианино, контроль присутствия.",
-        license_note="Публичная камера фабрики.",
-        supported_signals=["детекция людей", "контроль рабочей зоны", "подсчёт"],
+        scenario="Реальная публичная live-камера, доступна при наличии сети.",
+        license_note="Публичная камера, использование возможно нестабильно.",
+        supported_signals=["детекция людей", "проверка реальной MJPEG-обработки"],
     ),
 ]
 
@@ -683,24 +719,29 @@ def seed_events_if_needed() -> None:
     if count_events() > 0:
         return
     create_event(
-        "cam-buffalo-trace",
-        "employee_absence",
-        "Сотрудник не определяется в рабочей зоне дольше 7 минут.",
-    )
-    create_event(
-        "cam-hotel-lobby",
-        "employee_presence",
-        "Появление человека в зоне лобби зафиксировано AI-анализом.",
-    )
-    create_event(
-        "cam-purdue-mall",
+        "cam-hypermarket-frozen",
         "visitor_shelf_dwell",
-        "Посетитель находится в зоне дольше порога, YOLOv8 детекция.",
+        "Покупатель находится у стеллажа заморозки дольше порога — событие-кандидат.",
     )
     create_event(
-        "cam-piano-japan",
+        "cam-supermarket-beverage",
+        "hand_to_body",
+        "Зафиксировано движение руки от полки к телу/сумке у стеллажа с напитками.",
+    )
+    create_event(
+        "cam-supermarket-checkout",
+        "employee_absence",
+        "Кассир отсутствует у кассы 2 дольше заданного порога.",
+    )
+    create_event(
+        "cam-mall-entrance",
+        "employee_presence",
+        "Зафиксировано появление сотрудника охраны у поста на входе.",
+    )
+    create_event(
+        "cam-warehouse-stock",
         "back_to_camera",
-        "Человек стоит спиной к камере, AI-анализ требует проверки оператором.",
+        "Сотрудник долго стоит спиной к камере в складской зоне — требуется проверка.",
     )
 
 
