@@ -380,7 +380,8 @@ function App() {
     setCapabilities(capabilityData)
 
     if (cameraData.length > 0 && activeCameraId === null) {
-      setActiveCameraId(cameraData[0].id)
+      const defaultCamera = cameraData.find((c) => c.source_type === 'retail_scene') ?? cameraData[0]
+      setActiveCameraId(defaultCamera.id)
     }
 
     if (eventData.length > 0) {
@@ -500,7 +501,8 @@ function App() {
   const handleSimulate = async () => {
     setBusy(true)
     try {
-      const targetCameraId = activeCamera?.id ?? cameras[0]?.id ?? 'cam-hypermarket-frozen'
+      const fallbackCamera = cameras.find((c) => c.source_type === 'retail_scene') ?? cameras[0]
+      const targetCameraId = activeCamera?.id ?? fallbackCamera?.id ?? 'cam-hypermarket-frozen'
       const event = await fetchJson<VideoEvent>('/api/events/simulate', {
         method: 'POST',
         body: JSON.stringify({ camera_id: targetCameraId }),
