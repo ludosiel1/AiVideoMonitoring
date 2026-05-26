@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Aegis AI portal and service health check every day
+
+[Timer]
+OnCalendar=*-*-* 09:00:00
+Persistent=true
+RandomizedDelaySec=300
+Unit=aegis-service-monitor.service
+
+[Install]
+WantedBy=timers.target

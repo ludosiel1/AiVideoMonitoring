@@ -13,6 +13,7 @@ import {
   FileText,
   Gauge,
   Grid3X3,
+  Globe2,
   HelpCircle,
   LayoutDashboard,
   LogOut,
@@ -51,7 +52,10 @@ type EventType =
 type EventStatus = 'new' | 'confirmed' | 'dismissed'
 type Severity = 'low' | 'medium' | 'high'
 type Role = 'admin' | 'operator' | 'manager'
-type Tab = 'overview' | 'events' | 'analytics' | 'cameras' | 'settings'
+type Tab = 'overview' | 'events' | 'analytics' | 'cameras' | 'services' | 'settings'
+type ServiceCheckType = 'browser' | 'http' | 'tcp' | 'ping' | 'api'
+type ServiceCheckStatus = 'ok' | 'failed' | 'warning'
+type ServiceTargetState = ServiceCheckStatus | 'unknown'
 
 type Overview = {
   active_cameras: number
@@ -179,6 +183,52 @@ type DetectionCapability = {
   tz_mapping: string
 }
 
+type ServiceTarget = {
+  id: string
+  name: string
+  type: ServiceCheckType
+  enabled: boolean
+  url?: string | null
+  host?: string | null
+  port?: number | null
+  method: string
+  expected_status?: number | null
+  expected_text?: string | null
+  critical_selectors: string[]
+  timeout_seconds: number
+  interval_seconds: number
+}
+
+type ServiceCheckResult = {
+  target_id: string
+  target_name: string
+  type: ServiceCheckType
+  status: ServiceCheckStatus
+  checked_at: string
+  duration_ms: number
+  message: string
+  details: Record<string, unknown>
+  js_errors: string[]
+}
+
+type ServiceTargetStatus = {
+  target: ServiceTarget
+  last_result: ServiceCheckResult | null
+  state: ServiceTargetState
+  last_changed_at: string | null
+}
+
+type ServiceCheckRunResponse = {
+  summary: {
+    total: number
+    ok: number
+    failed: number
+    warning: number
+    checked_at: string | null
+  }
+  results: ServiceCheckResult[]
+}
+
 type Filters = {
   cameraId: string
   type: string
@@ -213,6 +263,7 @@ const TAB_LABELS: Record<Tab, string> = {
   events: 'Events',
   analytics: 'Analytics',
   cameras: 'Cameras',
+  services: 'Services',
   settings: 'Settings',
 }
 
@@ -293,6 +344,20 @@ function cameraStatusDot(status: MonitoringCamera['status']) {
   return 'bg-status-danger'
 }
 
+function serviceStateClass(state: ServiceTargetState) {
+  if (state === 'ok') return 'border-status-success/40 bg-status-success/10 text-status-success'
+  if (state === 'warning') return 'border-status-warning/40 bg-status-warning/10 text-status-warning'
+  if (state === 'failed') return 'border-status-danger/40 bg-status-danger/10 text-status-danger'
+  return 'border-outline-variant bg-surface-bright/30 text-on-surface-variant'
+}
+
+function serviceStateDot(state: ServiceTargetState) {
+  if (state === 'ok') return 'bg-status-success'
+  if (state === 'warning') return 'bg-status-warning'
+  if (state === 'failed') return 'bg-status-danger'
+  return 'bg-on-surface-variant'
+}
+
 function eventBorderClass(severity: Severity) {
   if (severity === 'high') return 'border-l-status-danger'
   if (severity === 'medium') return 'border-l-status-warning'
@@ -330,6 +395,7 @@ const NAV_ITEMS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
   { id: 'events', label: TAB_LABELS.events, icon: <ShieldAlert size={18} /> },
   { id: 'analytics', label: TAB_LABELS.analytics, icon: <BarChart3 size={18} /> },
   { id: 'cameras', label: TAB_LABELS.cameras, icon: <Video size={18} /> },
+  { id: 'services', label: TAB_LABELS.services, icon: <Globe2 size={18} /> },
   { id: 'settings', label: TAB_LABELS.settings, icon: <Settings size={18} /> },
 ]
 
@@ -342,6 +408,8 @@ function App() {
   const [telegramPreview, setTelegramPreview] = useState<TelegramPreview | null>(null)
   const [publicSources, setPublicSources] = useState<PublicVideoSource[]>([])
   const [capabilities, setCapabilities] = useState<DetectionCapability[]>([])
+  const [serviceStatuses, setServiceStatuses] = useState<ServiceTargetStatus[]>([])
+  const [serviceResults, setServiceResults] = useState<ServiceCheckResult[]>([])
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [activeTab, setActiveTab] = useState<Tab>('overview')
   const [role, setRole] = useState<Role>('operator')
@@ -361,7 +429,7 @@ function App() {
 
   const loadDashboard = useCallback(async () => {
     setError(null)
-    const [overviewData, cameraData, analyticsData, settingsData, eventData, sourceData, capabilityData] =
+    const [overviewData, cameraData, analyticsData, settingsData, eventData, sourceData, capabilityData, serviceStatusData, serviceResultData] =
       await Promise.all([
         fetchJson<Overview>('/api/overview'),
         fetchJson<MonitoringCamera[]>('/api/cameras'),
@@ -370,6 +438,8 @@ function App() {
         fetchJson<VideoEvent[]>(buildEventQuery(filters)),
         fetchJson<PublicVideoSource[]>('/api/public-sources'),
         fetchJson<DetectionCapability[]>('/api/detection-capabilities'),
+        fetchJson<ServiceTargetStatus[]>('/api/service-monitor/statuses'),
+        fetchJson<ServiceCheckResult[]>('/api/service-monitor/results?limit=30'),
       ])
     setOverview(overviewData)
     setCameras(cameraData)
@@ -378,6 +448,8 @@ function App() {
     setEvents(eventData)
     setPublicSources(sourceData)
     setCapabilities(capabilityData)
+    setServiceStatuses(serviceStatusData)
+    setServiceResults(serviceResultData)
 
     if (cameraData.length > 0 && activeCameraId === null) {
       const defaultCamera = cameraData.find((c) => c.source_type === 'retail_scene') ?? cameraData[0]
@@ -558,6 +630,24 @@ function App() {
       setNotice('Пороги сохранены')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка сохранения настроек')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRunServiceMonitor = async () => {
+    setBusy(true)
+    try {
+      const response = await fetchJson<ServiceCheckRunResponse>('/api/service-monitor/run', { method: 'POST' })
+      const [statusData, resultData] = await Promise.all([
+        fetchJson<ServiceTargetStatus[]>('/api/service-monitor/statuses'),
+        fetchJson<ServiceCheckResult[]>('/api/service-monitor/results?limit=30'),
+      ])
+      setServiceStatuses(statusData)
+      setServiceResults(resultData)
+      setNotice(`Проверка завершена: ${response.summary.ok} OK, ${response.summary.failed} errors`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ошибка проверки сервисов')
     } finally {
       setBusy(false)
     }
@@ -774,6 +864,15 @@ function App() {
               cameras={filteredCameras}
               publicSources={publicSources}
               frameKey={frameKey}
+            />
+          )}
+
+          {activeTab === 'services' && (
+            <ServicesTab
+              statuses={serviceStatuses}
+              results={serviceResults}
+              busy={busy}
+              onRun={handleRunServiceMonitor}
             />
           )}
 
@@ -1298,6 +1397,150 @@ function CamerasTab({ cameras, publicSources, frameKey }: CamerasTabProps) {
               </div>
             </a>
           ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ===================== Services tab =====================
+
+type ServicesTabProps = {
+  statuses: ServiceTargetStatus[]
+  results: ServiceCheckResult[]
+  busy: boolean
+  onRun: () => Promise<void>
+}
+
+function ServicesTab({ statuses, results, busy, onRun }: ServicesTabProps) {
+  const okCount = statuses.filter((item) => item.state === 'ok').length
+  const failedCount = statuses.filter((item) => item.state === 'failed').length
+  const warningCount = statuses.filter((item) => item.state === 'warning').length
+
+  return (
+    <section className="space-y-6">
+      <div className="rounded-xl border border-border-subtle bg-surface-container-high p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-primary-container/30 bg-primary-container/10 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-primary-container">
+              <Globe2 size={14} /> Portal & service monitor
+            </p>
+            <h2 className="text-2xl font-bold text-white">Автоматическая проверка порталов</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-on-surface-variant">
+              Headless browser открывает страницы как пользователь, ждёт DOM-элементы,
+              собирает JavaScript errors и дополняет это HTTP/API/TCP/ping-проверками.
+            </p>
+          </div>
+          <button
+            onClick={onRun}
+            disabled={busy}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-container px-5 py-3 text-[11px] font-bold uppercase tracking-widest text-on-primary-container shadow-cyan transition active:scale-[0.98] disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
+            Run checks
+          </button>
+        </div>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-4">
+          <AnalyticsTile label="Targets" value={statuses.length} />
+          <AnalyticsTile label="OK" value={okCount} tone="success" />
+          <AnalyticsTile label="Warnings" value={warningCount} tone="warning" />
+          <AnalyticsTile label="Failed" value={failedCount} tone={failedCount > 0 ? 'danger' : 'muted'} />
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {statuses.map((item) => (
+          <article key={item.target.id} className="rounded-xl border border-border-subtle bg-surface-container p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 font-semibold text-white">
+                  <span className={`h-2 w-2 rounded-full ${serviceStateDot(item.state)}`} />
+                  {item.target.name}
+                </h3>
+                <p className="mt-1 font-mono text-xs text-on-surface-variant">
+                  {item.target.url ?? `${item.target.host ?? 'host'}:${item.target.port ?? 'port'}`}
+                </p>
+              </div>
+              <span className={`rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-widest ${serviceStateClass(item.state)}`}>
+                {item.state}
+              </span>
+            </div>
+
+            <div className="mt-4 grid gap-2 text-xs sm:grid-cols-3">
+              <CameraStat label="Type" value={item.target.type} />
+              <CameraStat label="Timeout" value={`${item.target.timeout_seconds}s`} />
+              <CameraStat label="Last check" value={item.last_result ? timeAgo(item.last_result.checked_at) : '—'} />
+            </div>
+
+            {item.target.critical_selectors.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1">
+                {item.target.critical_selectors.map((selector) => (
+                  <span key={selector} className="rounded bg-primary-container/15 px-2 py-0.5 font-mono text-[10px] text-primary-container">
+                    {selector}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {item.last_result !== null && (
+              <div className="mt-4 rounded-lg border border-border-subtle bg-surface-container-low p-3">
+                <p className="text-sm text-on-surface">{item.last_result.message}</p>
+                <p className="mt-1 text-xs text-on-surface-variant">
+                  {item.last_result.duration_ms} ms · {item.last_result.checked_at}
+                </p>
+                {item.last_result.js_errors.length > 0 && (
+                  <ul className="mt-2 space-y-1 text-xs text-status-warning">
+                    {item.last_result.js_errors.slice(0, 3).map((jsError) => (
+                      <li key={jsError}>JS: {jsError}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-border-subtle bg-surface-container p-6">
+        <h3 className="mb-4 flex items-center gap-2 text-[12px] font-bold uppercase tracking-widest text-white">
+          <FileText size={16} className="text-primary-container" />
+          Журнал последних проверок
+        </h3>
+        <div className="overflow-hidden rounded-lg border border-border-subtle">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-surface-container-low text-[10px] uppercase tracking-widest text-on-surface-variant">
+              <tr>
+                <th className="px-3 py-2">Time</th>
+                <th className="px-3 py-2">Target</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2">Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.map((result) => (
+                <tr key={`${result.target_id}-${result.checked_at}`} className="border-t border-border-subtle">
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-on-surface-variant">{timeAgo(result.checked_at)}</td>
+                  <td className="px-3 py-2 text-white">{result.target_name}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-on-surface-variant">{result.type}</td>
+                  <td className="px-3 py-2">
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${serviceStateClass(result.status)}`}>
+                      {result.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-on-surface-variant">{result.message}</td>
+                </tr>
+              ))}
+              {results.length === 0 && (
+                <tr>
+                  <td className="px-3 py-6 text-center text-on-surface-variant" colSpan={5}>
+                    Проверки ещё не запускались.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </section>

@@ -74,6 +74,102 @@ npm run build
 После `npm run build` backend отдаёт собранный фронт из `frontend/dist` по
 адресу `http://localhost:8000/`.
 
+## Автоматическая проверка порталов и сервисов
+
+Backend включает модуль ежедневной проверки портов, API и веб-порталов с
+реальным headless-браузером. Он дополняет обычные HTTP-проверки тем, что
+открывает страницу как пользователь, ждёт DOM-элементы, фиксирует JavaScript
+errors и может выполнять простую авторизацию через CSS-селекторы.
+
+### Конфигурация
+
+Список целей хранится в `backend/monitoring_targets.json`.
+
+Поддерживаемые типы:
+
+- `browser` — Playwright/Chromium, проверка загрузки frontend и критичных DOM-селекторов;
+- `http` — HTTP/HTTPS endpoint с ожидаемым статусом и текстом;
+- `api` — API-запрос с теми же проверками, что `http`;
+- `tcp` — проверка доступности TCP-порта;
+- `ping` — ICMP ping.
+
+Пример browser-цели:
+
+```json
+{
+  "id": "partner-portal",
+  "name": "Partner portal",
+  "type": "browser",
+  "enabled": true,
+  "url": "https://portal.example.com",
+  "critical_selectors": ["#root", "[data-testid='dashboard']"],
+  "expected_text": "Dashboard",
+  "timeout_seconds": 20,
+  "interval_seconds": 86400
+}
+```
+
+Для авторизации можно указать `auth` и хранить логин/пароль в environment
+variables, не в JSON-файле:
+
+```json
+"auth": {
+  "login_url": "https://portal.example.com/login",
+  "username_env": "PORTAL_USERNAME",
+  "password_env": "PORTAL_PASSWORD",
+  "username_selector": "input[name='email']",
+  "password_selector": "input[name='password']",
+  "submit_selector": "button[type='submit']",
+  "success_selector": "[data-testid='dashboard']"
+}
+```
+
+### Ручной запуск
+
+```bash
+cd backend
+poetry install
+poetry run playwright install chromium
+poetry run python app/run_service_monitor.py
+```
+
+Результаты сохраняются в SQLite (`backend/monitoring.db`) и JSONL-журнал
+`backend/service_monitor_results.jsonl`. Dashboard показывает статусы в разделе
+`Services`; API доступны по `/api/service-monitor/*`.
+
+### Telegram
+
+Для реальных уведомлений задайте переменные окружения:
+
+```env
+TELEGRAM_BOT_TOKEN=...
+TELEGRAM_CHAT_ID=...
+```
+
+Уведомления отправляются при переходе цели в `failed` и при восстановлении из
+`failed`/`warning` в `ok`. Если Telegram не настроен, backend возвращает mock
+preview и продолжает сохранять результаты проверок.
+
+### Запуск по расписанию
+
+Вариант через cron:
+
+```cron
+0 9 * * * cd /opt/AiVideoMonitoring/backend && /usr/bin/env poetry run python app/run_service_monitor.py >> /var/log/aegis-service-monitor.log 2>&1
+```
+
+Вариант через systemd timer:
+
+```bash
+sudo cp backend/systemd/aegis-service-monitor.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now aegis-service-monitor.timer
+systemctl list-timers aegis-service-monitor.timer
+```
+
+Перед использованием systemd скорректируйте `WorkingDirectory` в service-файле
+под фактический путь установки проекта.
+
 ## Камеры
 
 Прототип включает два типа источников:

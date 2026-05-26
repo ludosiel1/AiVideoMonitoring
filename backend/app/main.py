@@ -16,6 +16,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from service_monitor import (
+    CheckResult,
+    MonitorConfig,
+    MonitorSummary,
+    TargetStatus,
+    build_monitor_summary,
+    get_target_statuses,
+    init_monitor_db,
+    list_check_results,
+    load_monitor_config,
+    run_monitoring_checks,
+    save_check_results_with_transitions,
+    save_monitor_config,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -148,6 +162,11 @@ class TelegramTestResponse(BaseModel):
     detail: str
     inline_feedback: bool
     preview: TelegramPreview
+
+
+class ServiceCheckRunResponse(BaseModel):
+    summary: MonitorSummary
+    results: list[CheckResult]
 
 
 class ShiftAnalytics(BaseModel):
@@ -498,6 +517,7 @@ def init_db() -> None:
             )
             """
         )
+        init_monitor_db(connection)
         for camera in DEFAULT_CAMERAS:
             connection.execute(
                 """
@@ -906,6 +926,20 @@ def send_telegram_message(text: str, event: VideoEvent | None = None) -> Telegra
     )
 
 
+def send_service_monitor_notification(result: CheckResult) -> TelegramTestResponse:
+    state_label = "восстановлен" if result.status == "ok" else "ошибка"
+    text = (
+        f"Service monitor: {state_label}\n"
+        f"Сервис: {result.target_name}\n"
+        f"Тип: {result.type}\n"
+        f"Статус: {result.status}\n"
+        f"Сообщение: {result.message}\n"
+        f"Время: {result.checked_at}"
+    )
+    event = list_events_from_db(limit=1)[0]
+    return send_telegram_message(text, event)
+
+
 def update_event_feedback(event_id: str, payload: FeedbackRequest) -> VideoEvent:
     event = event_by_id(event_id)
     reviewed_at = utc_now()
@@ -1297,6 +1331,52 @@ async def telegram_preview(event_id: str | None = Query(default=None)) -> Telegr
 async def test_telegram() -> TelegramTestResponse:
     event = list_events_from_db(limit=1)[0]
     return send_telegram_message("AI Video Monitoring MVP: test notification with inline feedback", event)
+
+
+@app.get("/api/service-monitor/config")
+async def get_service_monitor_config() -> MonitorConfig:
+    return load_monitor_config()
+
+
+@app.put("/api/service-monitor/config")
+async def update_service_monitor_config(config: MonitorConfig) -> MonitorConfig:
+    return save_monitor_config(config)
+
+
+@app.get("/api/service-monitor/statuses")
+async def get_service_monitor_statuses() -> list[TargetStatus]:
+    with db_connection() as connection:
+        return get_target_statuses(connection)
+
+
+@app.get("/api/service-monitor/results")
+async def get_service_monitor_results(
+    limit: int = Query(default=100, ge=1, le=1000),
+    target_id: str | None = Query(default=None),
+) -> list[CheckResult]:
+    with db_connection() as connection:
+        return list_check_results(connection, limit=limit, target_id=target_id)
+
+
+@app.get("/api/service-monitor/summary")
+async def get_service_monitor_summary() -> MonitorSummary:
+    with db_connection() as connection:
+        results = list_check_results(connection, limit=500)
+    latest_by_target: dict[str, CheckResult] = {}
+    for result in results:
+        latest_by_target.setdefault(result.target_id, result)
+    return build_monitor_summary(list(latest_by_target.values()))
+
+
+@app.post("/api/service-monitor/run")
+async def run_service_monitor() -> ServiceCheckRunResponse:
+    results = await run_monitoring_checks()
+    with db_connection() as connection:
+        transitions = save_check_results_with_transitions(connection, results)
+    for result, transition in transitions:
+        if result.status == "failed" or (transition.previous in {"failed", "warning"} and result.status == "ok"):
+            send_service_monitor_notification(result)
+    return ServiceCheckRunResponse(summary=build_monitor_summary(results), results=results)
 
 
 @app.get("/api/reports/day.csv")

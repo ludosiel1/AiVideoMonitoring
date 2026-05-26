@@ -1,0 +1,11 @@
+[Unit]
+Description=Aegis AI portal and service health check
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/AiVideoMonitoring/backend
+Environment=PYTHONPATH=/opt/AiVideoMonitoring/backend/app
+EnvironmentFile=-/opt/AiVideoMonitoring/backend/.env
+ExecStart=/usr/bin/env poetry run python app/run_service_monitor.py
